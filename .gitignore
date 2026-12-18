@@ -1,0 +1,75 @@
+﻿# -------------------------------------------------
+# Игнорировать каталоги, где лежат тяжёлые скриптовые файлы
+scripts/audio/
+scripts/Промежуточные результаты работы скриптов/
+# При необходимости можно добавить исключения, например:
+# !scripts/audio/*.txt
+
+scripts/bad_apple.mp4
+
+
+# PlatformIO
+.pio/
+.vscode/
+firmware.map
+build_verbose.log
+# Build outputs
+*.bin
+*.elf
+*.hex
+*.dat
+
+# Media files
+*.mp4
+*.avi
+*.mkv
+
+# Executables
+*.exe
+
+# Temporary files
+*.tmp
+*.log
+error_log.txt
+files_map.txt
+
+# Python
+__pycache__/
+*.pyc
+src/telco_F_2500.c
+# Extra ignores for v3 SD player workflow
+build/
+dist/
+build_output/
+__pycache__/
+*.pyc
+*.pyo
+*.bak
+*.bak_*
+patch_*.py
+fix_*.py
+diag*.ps1
+files_map.txt
+
+# local geometry diagnostic, not part of firmware history
+isr_diff.ps1
+
+
+# host tool runtime artifacts
+tools/__pycache__/
+tools/build_output/
+tools/ega_tool.json
+tools/ega_tool.log
+tools/error_log.txt
+tools/*.bak
+tools/*.png
+tools/ab_runs/
+tools/ab_reports/
+tools/build_verbose.txt
+
+# measurement artifacts: raw traces and ELF images never go to git
+tools/ab_runs/
+tools/ab_reports/
+tools/build_verbose.txt
+**/*.npz
+**/*.bak
