@@ -1,6 +1,6 @@
 ﻿param(
-    [string]$Dest = "E:\EGA\release_unified",
-    [string]$Old  = "E:\EGA\release_package",
+    [string]$Dest,
+    [string]$Old,
     [switch]$WithSamples,
     [switch]$StripVideo,
     [switch]$WithFfmpeg
@@ -10,6 +10,19 @@ $ErrorActionPreference = "Stop"
 
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
+
+# Paths are not hardcoded: override with -Dest/-Old, or set EGA_RELEASE_DIR
+# and EGA_ASSETS_DIR once in your environment. Defaults sit next to the repo.
+if (-not $Dest) {
+    $Dest = if ($env:EGA_RELEASE_DIR) { $env:EGA_RELEASE_DIR }
+            else { Join-Path (Split-Path -Parent $repo) "release" }
+}
+if (-not $Old) {
+    $Old = if ($env:EGA_ASSETS_DIR) { $env:EGA_ASSETS_DIR }
+           else { Join-Path (Split-Path -Parent $repo) "release_package" }
+}
+Write-Host "dest: $Dest"
+Write-Host "assets: $Old"
 
 $tag = (git describe --tags --abbrev=0 | Out-String).Trim()
 Write-Host "tag: $tag"
