@@ -328,7 +328,7 @@ depth. Throughput on W25Q128JV (16 MB): read and verify ~370 KB/s, write
 Release folder and standalone exe:
 
     powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\make_release.ps1 -WithSamples
-    Set-Location E:\EGA\release_unified
+    Set-Location <release folder>     # defaults to ..\release next to the repo
     pyinstaller ega_tool.spec
 
 `make_release` produces the `.bin` with objcopy (PlatformIO does not generate it),
@@ -413,6 +413,35 @@ playback.
 Raw oscilloscope traces and ELF images are not committed: only results go into git.
 
 ---
+---
+
+## Credits and related projects
+
+This project grew out of the idea demonstrated in
+**[ZX-80/ArduinoMDADriver](https://github.com/ZX-80/ArduinoMDADriver)** —
+generating a monochrome MDA signal from a microcontroller. Early stages used
+some of its approaches and code fragments as a starting point. The platform
+later moved to STM32F407 and the video path, player, PC exchange and tooling
+were written from scratch, so by now the code overlap may be zero — but the
+idea and the initial push came from there. The original is MIT, as is this
+project.
+
+The ArduinoMDADriver author wrote about moving to a Raspberry Pi Pico: two
+cores, one for serial I/O, the other generating video through the PIOs, up to
+a Hercules clone on a single MCU. The fork
+**[daisyUniverse/Pico-MDA-Driver](https://github.com/daisyUniverse/Pico-MDA-Driver)**
+started in that direction but was never brought up.
+
+We went down that road and can share the outcome: **PIO-based scanout on the
+Pico did not give us the stability we needed.** Bus width and jitter during
+memory accesses made per-pixel delays hard to hold. We ended up with TIM4 and
+bit-banged GPIO output from the interrupt, with frame buffers and the stack in
+CCM — DMA cannot reach CCM, which removed the arbitration that caused the
+twitching. Measurements: `docs/ALIGNMENT_STUDY.md`.
+
+This is not a verdict on the Pico: careful bus and clock work might get there.
+But a straightforward implementation did not work for us, and that is useful
+to know for anyone taking the same route.
 
 ## License
 

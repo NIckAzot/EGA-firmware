@@ -519,7 +519,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("capture")
     c.add_argument("variant", type=str.upper)
-    c.add_argument("--ip", default="192.168.1.22")
+    c.add_argument("--ip", required=True, help="scope IP, e.g. 192.168.1.50")
     c.add_argument("--mode", default="fine", choices=["fine", "frame", "auto"])
     c.set_defaults(fn=cmd_capture)
     k = sub.add_parser("compare")
