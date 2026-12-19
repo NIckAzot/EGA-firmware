@@ -1064,7 +1064,18 @@ class App:
             except Exception as e:
                 if lm:
                     self.q.put(("lamp", (lamp, "err", str(e)[:70]), None))
-                self.q.put(("log", traceback.format_exc(), "error"))
+                # Operational errors are expected outcomes: a verify mismatch,
+                # a missing file, a chip that did not answer. The message is the
+                # whole story there, a traceback is just noise. Keep the full
+                # traceback for genuine faults.
+                expected = (ega_flash.EgaFlashError, ega_convert.ConvertError)
+                an = getattr(ega_analyze, "AnalyzeError", None)
+                if an is not None:
+                    expected = expected + (an,)
+                if isinstance(e, expected):
+                    self.q.put(("log", str(e), "error"))
+                else:
+                    self.q.put(("log", traceback.format_exc(), "error"))
                 self.q.put(("done", False, "%s: %s" % (label, e)))
             finally:
                 self._running = False

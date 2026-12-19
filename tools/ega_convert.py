@@ -106,61 +106,97 @@ def convert(mp4, out_path, mode="flash", *,
         os.makedirs(out_dir, exist_ok=True)
 
     tmpdir = tempfile.mkdtemp(prefix="ega_conv_")
-    temp_mp4 = os.path.join(tmpdir, "processed.mp4")
     dat_path = os.path.join(tmpdir, "video.dat")
     tiles_path = os.path.join(tmpdir, "tiles.bin")
     wav_path = os.path.join(tmpdir, "audio.wav")
+    err_path = os.path.join(tmpdir, "ffmpeg_err.txt")
 
     try:
-        # ---------------- 1. optional ffmpeg preprocess ----------------
-        source = mp4
+        # ---------------- 1. metadata from the container ----------------
+        # OpenCV reads only FPS and frame count. Pixels come from ffmpeg as
+        # raw gray, so there is no lossy intermediate: the threshold now sees
+        # the original image, not x264 artifacts. This also drops libx264,
+        # the only GPL component in the pipeline.
+        meta = cv2.VideoCapture(mp4)
+        if not meta.isOpened():
+            raise ConvertError("OpenCV не открыл %s (не-ASCII путь? кодек?)" % mp4)
+        fps = meta.get(cv2.CAP_PROP_FPS)
+        if fps <= 0:
+            fps = 30.0
+        total_hint = int(meta.get(cv2.CAP_PROP_FRAME_COUNT)) or 0
+        meta.release()
+        limit = max_frames if max_frames > 0 else (total_hint or 10 ** 9)
+        say("FPS источника %.3f, кадров в источнике %d, лимит %d"
+            % (fps, total_hint, limit))
+
+        # ---------------- 2. ffmpeg raw gray -> 1bpp ----------------
         filters = []
         if denoise:
             filters.append("hqdn3d=4:3:6:4.5")
         flag = "neighbor" if scale == "nearest" else "bilinear"
         filters.append("scale=%d:%d:flags=%s" % (WIDTH, HEIGHT, flag))
 
-        tick(1, "предобработка ffmpeg")
-        say("ffmpeg: %s" % ",".join(filters))
-        subprocess.run([ffmpeg, "-loglevel", "error", "-hide_banner", "-i", mp4,
-                        "-vf", ",".join(filters),
-                        "-c:v", "libx264", "-preset", "ultrafast", "-y", temp_mp4],
-                       check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        source = temp_mp4
-        tick(8, "предобработка готова")
+        tick(1, "поток ffmpeg")
+        say("ffmpeg: %s -> rawvideo gray %dx%d" % (",".join(filters), WIDTH, HEIGHT))
 
-        # ---------------- 2. frames -> 1bpp ----------------
-        cap = cv2.VideoCapture(source)
-        if not cap.isOpened():
-            raise ConvertError("OpenCV не открыл %s (не-ASCII путь? кодек?)" % source)
-
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        if fps <= 0:
-            fps = 30.0
-        total_hint = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 0
-        limit = max_frames if max_frames > 0 else (total_hint or 10 ** 9)
-        say("FPS источника %.3f, кадров в источнике %d, лимит %d"
-            % (fps, total_hint, limit))
-
+        frame_bytes = WIDTH * HEIGHT
+        stopped_early = False
         processed = 0
-        with open(dat_path, "wb") as out:
-            while processed < limit:
-                ok, frame = cap.read()
-                if not ok:
-                    break
-                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                if dither:
-                    binary = _dither(np, gray, threshold)
-                else:
-                    _, binary = cv2.threshold(gray, threshold, 1, cv2.THRESH_BINARY)
-                if invert:
-                    binary = 1 - binary
-                np.packbits(binary.astype(np.uint8), axis=1).tofile(out)
-                processed += 1
-                if processed % 50 == 0:
-                    frac = processed / limit if limit else 0
-                    tick(8 + 32 * min(frac, 1.0), "кадры %d" % processed)
-        cap.release()
+
+        # stderr goes to a file, not a pipe: a full stderr pipe would deadlock
+        # while we are busy draining stdout.
+        with open(err_path, "wb") as errf:
+            proc = subprocess.Popen(
+                [ffmpeg, "-loglevel", "error", "-hide_banner", "-i", mp4,
+                 "-vf", ",".join(filters),
+                 "-vsync", "0", "-an",
+                 "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                stdout=subprocess.PIPE, stderr=errf,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+            def read_exact(n):
+                buf = bytearray()
+                while len(buf) < n:
+                    chunk = proc.stdout.read(n - len(buf))
+                    if not chunk:
+                        break
+                    buf += chunk
+                return buf
+
+            with open(dat_path, "wb") as out:
+                while processed < limit:
+                    raw = read_exact(frame_bytes)
+                    if len(raw) != frame_bytes:
+                        break
+                    # bytearray keeps the array writable for _dither
+                    gray = np.frombuffer(raw, dtype=np.uint8).reshape(HEIGHT, WIDTH)
+                    if dither:
+                        binary = _dither(np, gray, threshold)
+                    else:
+                        _, binary = cv2.threshold(gray, threshold, 1, cv2.THRESH_BINARY)
+                    if invert:
+                        binary = 1 - binary
+                    np.packbits(binary.astype(np.uint8), axis=1).tofile(out)
+                    processed += 1
+                    if processed % 50 == 0:
+                        frac = processed / limit if limit else 0
+                        tick(1 + 39 * min(frac, 1.0), "кадры %d" % processed)
+                stopped_early = processed >= limit
+
+            proc.stdout.close()
+            if stopped_early:
+                # max_frames reached: ffmpeg would hit EPIPE, that is not a fault
+                proc.terminate()
+            rc = proc.wait()
+
+        if rc != 0 and not stopped_early:
+            msg = ""
+            try:
+                with open(err_path, "r", encoding="utf-8", errors="replace") as f:
+                    msg = f.read().strip()[-500:]
+            except Exception:
+                pass
+            raise ConvertError("ffmpeg вернул %d: %s" % (rc, msg))
 
         if processed == 0:
             raise ConvertError("не извлечено ни одного кадра")
@@ -334,7 +370,7 @@ def convert(mp4, out_path, mode="flash", *,
                 "q_flags": q_flags, "path": out_path}
 
     finally:
-        for p in (temp_mp4, dat_path, tiles_path, wav_path):
+        for p in (dat_path, tiles_path, wav_path, err_path):
             try:
                 os.remove(p)
             except Exception:

@@ -1,4 +1,4 @@
-﻿# EGA-firmware  monochrome video and text display on STM32F407
+﻿# EGA-firmware - monochrome video and text display on STM32F407
 
 Plays video (including "Bad Apple!!!") on vintage MDA/EGA monitors and renders
 text received over USB on the same screen. The video signal is generated in
@@ -13,12 +13,12 @@ container format, USB protocol, memory layout, measurement results and the
 reasoning behind each design decision. This file contains the complete safety
 section and a technical summary.
 
->  **Read the safety section before building.** This project interfaces with
+> **Read the safety section before building.** This project interfaces with
 > vintage CRT monitors and requires prior electronics experience.
 
 ---
 
-##  Safety, Required Skills, and Disclaimer
+## Safety, Required Skills, and Disclaimer
 
 **WARNING! RISK OF ELECTRIC SHOCK AND EQUIPMENT DAMAGE.**
 
@@ -42,11 +42,11 @@ using a pre-assembled development board, you will need to:
 ### 2. High Voltage and Working with CRT Monitors
 
 - **Do not open the monitor unless necessary.** Normal assembly, setup, and
-  operation of this device do not require opening the CRT monitor  all
+  operation of this device do not require opening the CRT monitor - all
   connections and measurements are performed strictly on the safe, low-voltage side.
 - **Lethal voltages inside CRT monitors.** If you choose to service or repair a
-  monitor, be aware that mains voltage (~110240 V AC), high-voltage power supply
-  capacitors (300400 V DC), and the CRT anode voltage (1530 kV) are present
+  monitor, be aware that mains voltage (~110-240 V AC), high-voltage power supply
+  capacitors (300-400 V DC), and the CRT anode voltage (15-30 kV) are present
   inside the enclosure. Mains voltage disappears when the cord is unplugged, but
   the supply capacitors hold their charge for minutes, and the CRT itself acts as
   a capacitor that can retain a lethal charge for hours or days. Never open the
@@ -60,7 +60,7 @@ using a pre-assembled development board, you will need to:
   sets and certain terminals, feature a "hot" chassis connected directly to the
   mains live wire, and the supply topology often cannot be verified from
   documentation. A reputable external 5 V power supply for the microcontroller
-  already provides galvanic isolation from the mains  additional isolation on
+  already provides galvanic isolation from the mains - additional isolation on
   the low-voltage rail is unnecessary.
 
 ### 3. Assembly, ESD Protection, and Cold Checks
@@ -74,7 +74,7 @@ using a pre-assembled development board, you will need to:
   Do not wear a grounded strap while working inside live equipment, especially
   with a non-isolated hot chassis: it creates a current path through your body.
 - **Interface isolators (optional).** If using a USB isolator between the board
-  and your PC, choose a model supporting Full-Speed (12 Mbps)  inexpensive
+  and your PC, choose a model supporting Full-Speed (12 Mbps) - inexpensive
   Low-Speed (1.5 Mbps) isolators will prevent the USB CDC device from enumerating.
   For SWD isolators, verify that the supported clock frequency matches your
   programmer settings.
@@ -92,13 +92,13 @@ using a pre-assembled development board, you will need to:
   on the low-voltage side (5 V rail, buffer IC outputs) and are safe when using
   a properly isolated power supply.
 - **MDA/EGA video input protection.** Vintage MDA and EGA monitors lack built-in
-  protection against out-of-spec input signals  glitches or incorrect
+  protection against out-of-spec input signals - glitches or incorrect
   horizontal/vertical sync frequencies can permanently damage the monitor's
   deflection and sync circuitry. Before connecting the monitor, always verify
   (e.g., with an oscilloscope) that the board outputs the correct voltage levels
   and sync timings on the proper connector pins.
 
-###  Legal Disclaimer
+### Legal Disclaimer
 
 All schematics, firmware, documentation, and materials in this repository are
 provided "AS IS" for educational and informational purposes only.
@@ -121,7 +121,7 @@ responsibility for your actions and safety.
 
 ## Compatibility: tested on one monitor only
 
-Development and all measurements were done with a **single monitor  a
+Development and all measurements were done with a **single monitor - a
 monochrome IRIS C16** (MDA/EGA class). No documentation or service manual for it
 could be found, and no other monitor with a similar interface was available.
 
@@ -147,7 +147,7 @@ try it and report what happened. Useful details:
 - pinout and sync type;
 - what is displayed: POST, menu, playback, text mode;
 - whether it syncs, whether the image is stable, what exactly is wrong;
-- if you have a scope  HSYNC/VSYNC/VIDEO captures; the harness (for DHO804)
+- if you have a scope - HSYNC/VSYNC/VIDEO captures; the harness (for DHO804)
   is in `tools/`. For a different scope you may need to adapt or write your own
   script.
 
@@ -189,7 +189,7 @@ per the LQFP-100 datasheet.
 | USB DM / DP | PA11 / PA12 | OTG_FS Full-Speed CDC |
 | SWDIO / SWCLK | PA13 / PA14 | ST-LINK |
 
-All three video signals share GPIOB  short traces, common ground plane,
+All three video signals share GPIOB - short traces, common ground plane,
 less cross-coupling.
 
 Series resistors at the buffer outputs: **VIDEO 100 ohm, HSYNC and VSYNC 33 ohm**.
@@ -215,15 +215,15 @@ an automatic power selector (ORing) is mandatory. It disconnects the USB rail
 and protects the host port. Implementation: P-channel MOSFET (AO3401A / SI2301),
 source to the +5V_SYS rail, drain to USB +5V, gate to the external supply,
 10 kΩ gate-to-GND. An SS14 diode from the external supply to the rail. The
-board's stock polyfuse was removed  it contributed a significant drop.
+board's stock polyfuse was removed - it contributed a significant drop.
 Rds(on) ~60 mΩ gives 6 mV at 100 mA versus 0.3 V for a diode.
 
-Verified: unplugging USB changes neither voltage nor current  there is no
+Verified: unplugging USB changes neither voltage nor current - there is no
 backfeed into the PC port (before the fix, 50 mA flowed back). Grounds must be
 common. Never exceed 5.5 V at the buffer supply pin. A 47 Ω load test
 (~208 mA total) passed with no sag.
 
-With external power, unplugging USB no longer resets the core  use the RESET
+With external power, unplugging USB no longer resets the core - use the RESET
 button.
 
 ---
@@ -260,7 +260,7 @@ a reboot.
 ### The text mode is a remote display, not a terminal
 
 The host sends bytes, the device draws them. There is no keyboard input, no
-session, and no scrollback  only the current screen is visible. Use cases:
+session, and no scrollback - only the current screen is visible. Use cases:
 status panel, mirror of another device's serial console, ambient dashboard,
 debug output from a second MCU on a large monitor.
 
@@ -274,7 +274,7 @@ in other modes the request stays pending until you return to the menu.
 
 ## PC tool
 
-`tools/ega_tool.py`  tkinter GUI, dark amber theme. Blocks follow the real
+`tools/ega_tool.py` - tkinter GUI, dark amber theme. Blocks follow the real
 workflow order, each with its own status lamp, so the result is visible without
 scrolling to the log.
 
@@ -316,7 +316,7 @@ The device is identified by VID/PID `0483:5740`.
 
 Reads are pipelined, 8 commands per batch to match the device's transmit queue
 depth. Throughput on W25Q128JV (16 MB): read and verify ~370 KB/s, write
-~60 KB/s  dominated by 1984 sector erases at 45 ms each, not by the bus.
+~60 KB/s - dominated by 1984 sector erases at 45 ms each, not by the bus.
 
 ---
 
@@ -376,7 +376,7 @@ Details and the measurement table: `docs/ALIGNMENT_STUDY.md`.
 ### Menu instability
 
 Video is stable, but the menu shows a faint line twitch that looks like noise.
-Button presses occasionally produce single displaced lines  interference rather
+Button presses occasionally produce single displaced lines - interference rather
 than regular scanlines. Redrawing the menu makes the screen jerk.
 
 The likely cause is exceeding the blanking budget: menu rendering and button
@@ -390,7 +390,7 @@ playback.
 - Tested on one monitor, see Compatibility.
 - The `FPS` counter reflects player pacing, not the source clip's frame rate.
   Occasional `SKIP` on heavy scenes is acceptable.
-- POST shows 21 lines  the limit of a 350-line canvas with 16 px glyphs and a
+- POST shows 21 lines - the limit of a 350-line canvas with 16 px glyphs and a
   10 px offset. Scrolling is disabled by raising `PLAYER_POST_SCROLL_AFTER` to 21.
 - The standalone exe extracts its payload to a temp folder on every launch, so
   the first window takes a few seconds.
