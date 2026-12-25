@@ -1,5 +1,5 @@
 
-D:\EGA\STM32\stm32_mda_test_new\.pio\build\ega_unified\firmware.elf:     file format elf32-littlearm
+firmware.elf:     file format elf32-littlearm
 
 
 Disassembly of section .text:
