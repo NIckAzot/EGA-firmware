@@ -51,7 +51,7 @@ static int sdio_wait_cmd(uint32_t timeout_us) {
                          SDIO_STA_CCRCFAIL | SDIO_STA_CMDSENT)) {
             return 1;
         }
-        __asm volatile (".rept 4\n\tnop\n\t.endr");
+        __asm volatile (".rept 12\n\tnop\n\t.endr");
     } while ((DWT->CYCCNT - start) < budget);
     return 0;
 }

@@ -40,7 +40,23 @@ ELF = os.path.join(REPO, ".pio", "build", "ega_unified", "firmware.elf")
 # The rule is "second half of the 128-bit line", not a list of seen residues.
 # Function alignment is 4 at -Os, so only 0/4/8/12 occur today, but a future
 # alignment change must not slip an untested residue past the guard.
-BAD_OFFSETS = set(range(8, 16))
+# The determinant is the ENTRY alignment, not the branch target.
+#
+# Mechanism: the 10-nop delay block sits at ISR+0x150, and 0x150 mod 16 = 0,
+# so its position inside the 128-bit flash line equals entry mod 16. The line
+# boundary falls after the 8th / 6th / 4th / 2nd nop for entry 0 / 4 / 8 / 12.
+#
+# All nine hardware measurements agree:
+#   entry 0   A 70.4, P16 64.0, (0,8) 5 bands      BAD
+#   entry 4   P4 19.2, C 25.6                    good
+#   entry 8   B 12.8, (8,0) no bands twice       good
+#   entry 12  P12 64.0, (12,4) 45..64 ns 5 bands BAD
+#
+# The older target-only rule fitted the six sampled builds by coincidence:
+# target correlated with entry there. It broke on (12,4), where target 4 looks
+# clean but entry 12 is not. C had target 12 and was clean - entry 4.
+GOOD_ENTRY = {4, 8}
+BAD_ENTRY = {0, 12}
 
 
 def find_tool(exe):
@@ -88,12 +104,25 @@ def main():
     print("TIM4_IRQHandler 0x%08x size %d, entry mod16 = %d" % (addr, size, addr % 16))
     print("active-path branch target 0x%08x, offset mod16 = %d" % (tgt, off))
 
-    if off in BAD_OFFSETS:
-        print("FAIL: bad half of the flash line. Measured 64..70 ns line")
-        print("      displacement, ~16 drifting bands per frame.")
-        print("      Adjust padding in sdio_driver.c: ab_scanlines.py P8")
+    entry = addr % 16
+    allow_untested = "--allow-untested" in sys.argv
+
+    if entry in BAD_ENTRY:
+        print("FAIL: entry mod16 = %d is a measured-bad slot." % entry)
+        print("      45..70 ns line displacement, visible drifting bands.")
+        print("      Sweep padding: ab_scanlines.py P0|P4|P8|P12|P16")
         sys.exit(1)
-    print("OK: branch target in the clean half")
+
+    if entry in GOOD_ENTRY:
+        print("OK: entry mod16 = %d is a measured-good slot (target %d)" % (entry, off))
+        return
+
+    print("FAIL: entry mod16 = %d has never been measured." % entry)
+    print("      Measure a paused white frame, or sweep padding.")
+    print("      Override for a diagnostic build: --allow-untested")
+    if not allow_untested:
+        sys.exit(1)
+    print("      --allow-untested given: continuing, NOT a release build")
 
 
 if __name__ == "__main__":

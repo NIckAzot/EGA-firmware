@@ -297,7 +297,7 @@ After flashing, reset the board or replug USB, otherwise the next port open may
 hang. The tool retries and re-resolves the port by VID/PID.
 
 **FFmpeg is not included.** Download it yourself, see `docs/FFMPEG_SETUP.md`.
-A build with libx264 is required.
+Any build works, including LGPL ones.
 
 ### USB CDC protocol
 
@@ -354,36 +354,50 @@ All `nop` calibration and all measurements refer to `-Os`. Switching to a real
 ### Residual line displacement
 
 Measured with a Rigol DHO804 on a paused white frame at 6.4 ns sample interval.
-The active line is served by a taken branch into the function tail; the amount
-of window displacement depends on which half of a 128-bit flash line that branch
-target lands in.
+The amount of line-window displacement depends on the ENTRY alignment of
+`TIM4_IRQHandler` inside a 128-bit flash line.
 
-    target mod 16 = 0 or 4   residue 13..26 ns   (0.14..0.28 px)
-    target mod 16 = 8 or 12  residue 64..70 ns   (0.68..0.75 px), visible
+    entry mod 16 = 4 or 8   residue 13..32 ns   (0.14..0.34 px)
+    entry mod 16 = 0 or 12  residue 45..70 ns   (0.48..0.75 px), visible
 
-The rule was verified across seven firmware variants differing only in padding;
-two variants were predicted before measurement and matched. The event period is
-1 ms, the USB Full-Speed frame: intervals between displaced lines are multiples
-of 1 ms / 45.7738 us = 21.847 lines, giving ~16 bands per visible frame that
-slowly drift upward because of the fractional part.
+Mechanism: the 10-`nop` delay block sits at ISR+0x150, and 0x150 mod 16 = 0, so
+its position inside the flash line equals the entry alignment. The line boundary
+falls after the 8th / 6th / 4th / 2nd nop for entry 0 / 4 / 8 / 12.
 
-The release sits in the clean slot. `tools/check_isr_align.py` fails the build
-if the ISR lands in the bad half. **This is a guard, not a cure:** any code-size
-change upstream in the link order can shift the ISR, so check the paused white
-frame after every firmware edit. The durable fix is timer + DMA scanout.
+The rule holds across nine measurements. An earlier rule based on the branch
+target fitted six builds by coincidence: target correlated with entry there. It
+broke on entry 12 / target 4, where the target looked clean but the trace showed
+45..64 ns and five bands.
+
+The event period is 1 ms, the USB Full-Speed frame: intervals between displaced
+lines are multiples of 1 ms / 45.7738 us = 21.847 lines, giving ~16 bands per
+visible frame that slowly drift upward because of the fractional part.
+
+The release sits in the clean slot. `tools/check_isr_align.py` fails the build on
+a bad entry alignment. **This is a guard, not a cure:** any code-size change
+upstream in the link order can shift the ISR, so check the paused white frame
+after every firmware edit.
+
+A structural even/odd alternation of about 12 ns (0.13 px) remains - a consequence
+of bit-banged output with `nop` delays. On a white field it sits at the edge of
+perception. The durable fix for both effects is timer + DMA scanout.
 Details and the measurement table: `docs/ALIGNMENT_STUDY.md`.
 
-### Menu instability
+### Menu instability (fixed in 4.0.1)
 
-Video is stable, but the menu shows a faint line twitch that looks like noise.
-Button presses occasionally produce single displaced lines - interference rather
-than regular scanlines. Redrawing the menu makes the screen jerk.
+The cause was found by timing with DWT: `menu_draw` rendered straight into the
+buffer that IS the scanout in menu mode. A full pass took 3903 us = 85 lines, of
+which 63 fell inside the active raster. Writing identical bytes over identical
+ones is invisible, so the menu looked stable while the race was real; only the
+moving selection marker could flicker.
 
-The likely cause is exceeding the blanking budget: menu rendering and button
-handling run inside a ~595 us window, and any overrun spills into the active
-raster. Verifiable by timing `menu_draw` with DWT and comparing against the
-budget. Does not block the release: the defect is cosmetic and does not affect
-playback.
+Fixed: rendering goes to an off-screen buffer, the frame is queued, and the main
+loop performs the handoff - exactly as the other modes already did. The wait that
+wrote to IWDG on APB1 was removed as well: that write storm itself delayed TIM4
+entry and shifted whole lines.
+
+Residual: faint single-line artifacts on button presses over changing content.
+Cosmetic, does not affect playback.
 
 ### Other
 
@@ -394,6 +408,36 @@ playback.
   10 px offset. Scrolling is disabled by raising `PLAYER_POST_SCROLL_AFTER` to 21.
 - The standalone exe extracts its payload to a temp folder on every launch, so
   the first window takes a few seconds.
+
+---
+
+## Changelog
+
+### 4.0.1
+
+- Conversion: ffmpeg delivers rawvideo gray directly; the x264 intermediate is
+  gone. The binarization threshold is measured on the original frame, not on a
+  re-encoded one.
+- Menu: rendering goes to an off-screen buffer with the handoff in the main loop.
+  Previously `menu_draw` drew straight into the scanout: 85 lines of work, 63 of
+  them under the beam.
+- Removed the frame wait that wrote to IWDG on APB1 - that write storm itself
+  delayed TIM4 entry and shifted whole lines.
+- SPI Flash exchange: status polling is spaced out, and the erase wait now pauses
+  between polls instead of reading the register continuously.
+- Decoder: a tile's bounds are checked before it is consumed. A truncated or
+  foreign `.bin` no longer walks the pointer past the buffer.
+- PROG_FLASH: the progress bar reaches 100% - the last page is usually partial
+  and never landed on a 64 KB boundary.
+- PC tool: expected errors show a message instead of a traceback; fixed a temp
+  directory leak and a crash in the error handler itself.
+- Build guard: the rule uses the ISR entry alignment instead of the branch
+  target, confirmed across both measurement series. `docs/ALIGNMENT_STUDY.md`
+  is updated.
+
+### 4.0.0
+
+First public release.
 
 ---
 

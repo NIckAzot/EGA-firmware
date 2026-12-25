@@ -14,6 +14,11 @@
  *   1. Never draw into the buffer currently scanned out by TIM4.
  *   2. Obtain a back buffer with display_acquire_back().
  *   3. Render into it, then queue it with display_publish().
+ *      display_publish only QUEUES: it sets write_buf and usb_frame_ready.
+ *      The producer must live in the main-loop context, because the handoff
+ *      needs pending_buf to be free and only the loop can wait for that.
+ *      Do not spin on IWDG->KR while waiting: that is APB1 traffic and it
+ *      delays TIM4 entry, shifting whole lines.
  *   4. The actual handoff to scanout happens only during vertical blank
  *      and is performed by the main loop, not by the producer.
  *   5. The back buffer never aliases the front or the pending buffer.

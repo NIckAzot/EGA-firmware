@@ -42,14 +42,22 @@ static uint8_t spi_tx_rx(uint8_t d)
 {
     while (!(SPI1->SR & SPI_SR_TXE))
     {
-        __NOP();
+        /* Spacer: keep the CPU off APB2 between polls so TIM4 entry is less
+           likely to land on an in-flight read. Same trick as sdio_wait_cmd.
+           SPI runs at 42 MHz (190 ns/byte) while the channel delivers ~2.7 us
+           per byte, so this delay is invisible in throughput. */
+        for (uint32_t k = 0; k < 12u; k++) { __NOP(); }
     }
 
     SPI1->DR = d;
 
     while (!(SPI1->SR & SPI_SR_RXNE))
     {
-        __NOP();
+        /* Spacer: keep the CPU off APB2 between polls so TIM4 entry is less
+           likely to land on an in-flight read. Same trick as sdio_wait_cmd.
+           SPI runs at 42 MHz (190 ns/byte) while the channel delivers ~2.7 us
+           per byte, so this delay is invisible in throughput. */
+        for (uint32_t k = 0; k < 12u; k++) { __NOP(); }
     }
 
     return (uint8_t)SPI1->DR;
@@ -59,14 +67,22 @@ static uint8_t spi_rx(void)
 {
     while (!(SPI1->SR & SPI_SR_TXE))
     {
-        __NOP();
+        /* Spacer: keep the CPU off APB2 between polls so TIM4 entry is less
+           likely to land on an in-flight read. Same trick as sdio_wait_cmd.
+           SPI runs at 42 MHz (190 ns/byte) while the channel delivers ~2.7 us
+           per byte, so this delay is invisible in throughput. */
+        for (uint32_t k = 0; k < 12u; k++) { __NOP(); }
     }
 
     SPI1->DR = 0xFF;
 
     while (!(SPI1->SR & SPI_SR_RXNE))
     {
-        __NOP();
+        /* Spacer: keep the CPU off APB2 between polls so TIM4 entry is less
+           likely to land on an in-flight read. Same trick as sdio_wait_cmd.
+           SPI runs at 42 MHz (190 ns/byte) while the channel delivers ~2.7 us
+           per byte, so this delay is invisible in throughput. */
+        for (uint32_t k = 0; k < 12u; k++) { __NOP(); }
     }
 
     return (uint8_t)SPI1->DR;
@@ -350,7 +366,15 @@ static int flash_wait_ready(void)
 
         IWDG->KR = 0xAAAA;
 
-        if (++guard > 1000000u) return 0;
+        /* Poll spacing ~100 us. Without it the CPU hammers SPI1->SR (APB2) and
+           IWDG->KR (APB1) continuously for the whole 45 ms erase: ~80k iterations
+           per sector, 1984 sectors per full write. That was the densest peripheral
+           traffic in the system and it delayed TIM4 entry.
+           Cost: at most one spacing period per erase, ~0.2 s over 16 MB. */
+        for (volatile uint32_t d = 0; d < 3000u; d++) { }
+
+        /* 50000 * ~100 us = ~5 s, well above the 400 ms sector-erase maximum. */
+        if (++guard > 50000u) return 0;
     } while (status & 0x01u);
 
     return 1;

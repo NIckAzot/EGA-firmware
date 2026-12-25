@@ -1,0 +1,10 @@
+variant      : EPI
+spacer       : False
+when         : 2026-12-24 23:25:53
+sha256       : 646275b674f33903bd2a81a4cbcf4eded08fed158b52fb0f9a4cdf19796645da
+bytes        : 162496
+text/data/bss: 105600 / 56888 / 124024
+verified     : True
+sym SD_Init                      08005e80
+sym sdio_wait_cmd.constprop.1    08005bb4
+sym TIM4_IRQHandler              08006d44

@@ -543,6 +543,9 @@ static void usb_process_rx(void)
 
     while (usb_rx_read(&b, 1u) == 1u)
     {
+        /* Kick inside the drain: a host that streams without pause could
+           otherwise outlive the ~32 ms IWDG window and reset the board. */
+        IWDG->KR = 0xAAAA;
         process_byte(b);
     }
 }
@@ -616,49 +619,48 @@ static void menu_set_status(const char *msg)
     menu_status[sizeof(menu_status) - 1u] = '\0';
 }
 
-static void menu_write_line(int row, const char *s)
-{
-    cursor_to(row, 0);
-
-    while (*s)
-    {
-        put_char((uint8_t)*s++);
-    }
-}
 
 static void menu_draw(void)
 {
     /*
-     * clear_screen() waits for VSYNC and clears term_fb/screen arrays.
-     * After that we draw directly through term_text put_char()/blit_cell().
+     * Render off-screen and publish, exactly like pf_draw() and mm_draw().
+     * The old version drew straight into term_fb, which IS the scanout buffer
+     * in menu mode: measured 3903 us of drawing, i.e. 85 lines, of which 63
+     * fell in the active raster. Writing identical bytes over identical ones
+     * is invisible, which is why the menu looked stable while the race was
+     * real; only the moving selection marker could flicker.
+     *
+     * Layout preserved: the old rows 0,1,3,5+i,12,20 at cell_h 16 and offset
+     * 10 map to y = 10 + row*16. Row 20 -> y 330, glyph end 346 <= FB_H 350.
      */
-    cursor_on = 0;
-    clear_screen();
+    uint8_t (*b)[DISPLAY_COLS] = display_acquire_back();
+    if (!b) return;
 
-    menu_write_line(0,  "EGA UNIFIED");
-    menu_write_line(1,  "SELECT SOURCE");
-    menu_write_line(3,  "S NEXT  D/L SELECT");
+    memset(b, 0, FB_H * DISPLAY_COLS);
+
+    player_draw_text(b, "EGA UNIFIED", 10, 10, 0);
+    player_draw_text(b, "SELECT SOURCE", 10, 26, 0);
+    player_draw_text(b, "S NEXT  D/L SELECT", 10, 58, 0);
 
     for (int i = 0; i < MENU_ITEM_COUNT; i++)
     {
-        char line[40];
+        char line[48];
 
-        snprintf(line,
-                 sizeof(line),
-                 "%c %-12s %s",
+        snprintf(line, sizeof line, "%c %-12s %s",
                  (i == menu_selected) ? '>' : ' ',
-                 menu_items[i],
-                 "[OK]");
+                 menu_items[i], "[OK]");
 
-        menu_write_line(5 + i, line);
+        player_draw_text(b, line, 10, 90 + i * 16, 0);
     }
 
     if (menu_status[0] != '\0')
     {
-        menu_write_line(12, menu_status);
+        player_draw_text(b, menu_status, 10, 202, 0);
     }
 
-    menu_write_line(20, "PA1 HIGH=TERM RESET TO SWITCH");
+    player_draw_text(b, "PA1 HIGH=TERM RESET TO SWITCH", 10, 330, 0);
+
+    display_publish(b);
 
     need_redraw = 0;
 }
@@ -1140,12 +1142,6 @@ static int mm_total(void)
     return mm_count + 1 + ((media_get_source() == MEDIA_FLASH) ? 1 : 0);
 }
 
-/* Wait for blanking, queue the frame, then wait for the ISR handoff. */
-static void mm_flush(void)
-{
-    while (!try_publish_frame()) { IWDG->KR = 0xAAAA; }
-    while (pending_buf)          { IWDG->KR = 0xAAAA; }
-}
 
 static void mm_draw(void)
 {
@@ -1215,7 +1211,6 @@ static void mm_draw(void)
 
 
     display_publish(b);
-    mm_flush();
 }
 
 static void mm_move(int dir)
@@ -1237,6 +1232,9 @@ static int mm_wait_selection(void)
     for (;;)
     {
         IWDG->KR = 0xAAAA;
+
+        /* mm_draw only queues; the handoff happens here, not in a spin. */
+        try_publish_frame();
 
         button_event_t ev = button_poll();
         if (ev == BTN_EVENT_SINGLE)
@@ -1469,7 +1467,6 @@ static void pf_draw(uint32_t addr, uint32_t written, uint32_t errors, uint32_t c
     player_draw_text(b, bar, 10, 160, 0);
 
     display_publish(b);
-    mm_flush();
 }
 
 static void prog_flash_run(void)
@@ -1511,11 +1508,17 @@ static void prog_flash_run(void)
 
         tx_try();
 
-        if (dirty && current_line >= VSYNC_START)
+        /* Rendering is off-screen, so it needs no blanking gate; only the
+           handoff does, and try_publish_frame checks that itself. No mm_flush:
+           it spun on IWDG->KR (APB1) for up to a whole frame, which delayed
+           TIM4 entry and shifted lines. Same fix as the source menu. */
+        if (dirty)
         {
             pf_draw(addr, written, errors, cap);
             dirty = 0;
         }
+
+        try_publish_frame();
 
         uint8_t cmd;
         if (usb_rx_read(&cmd, 1u) != 1u) continue;
@@ -1572,8 +1575,12 @@ static void prog_flash_run(void)
             uint8_t ack = failed ? 'E' : 'K';
             pf_send(&ack, 1);
 
-            /* Redraw every 64 KB: keeps the service screen cheap. */
-            if ((written & 0xFFFFu) == 0u) dirty = 1;
+            /* Redraw every 64 KB: keeps the service screen cheap. Also redraw
+               once the announced size is reached: the last page is usually
+               partial, so it never lands on a 64 KB boundary and the bar
+               would stay at 99%. */
+            if ((written & 0xFFFFu) == 0u ||
+                (pf_expected != 0u && written >= pf_expected)) dirty = 1;
         }
                 else if (cmd == 'S')
         {
@@ -1634,8 +1641,10 @@ static void prog_flash_run(void)
             addr += 256u;
             pf_read_mode = 1;
 
-            /* Redraw every 64 KB, same cadence as writing. */
-            if ((addr & 0xFFFFu) == 0u) dirty = 1;
+            /* Redraw every 64 KB, same cadence as writing, plus one final
+               redraw at the announced end so the bar reaches 100%. */
+            if ((addr & 0xFFFFu) == 0u ||
+                (pf_expected != 0u && addr >= pf_expected)) dirty = 1;
         }
         else if (cmd == 'P')
         {
@@ -1821,11 +1830,23 @@ int main(void)
 
                 menu_handle_button();
 
-                if (menu_dirty && current_line >= VSYNC_START)
+                /*
+                 * Rendering is off-screen now, so it no longer has to wait for
+                 * blanking; only the handoff does, and try_publish_frame()
+                 * checks that itself. The old code drew straight into term_fb
+                 * and therefore needed the gate.
+                 *
+                 * No mm_flush() here: it spins on IWDG->KR, which is APB1, and
+                 * that write storm delays TIM4 entry and shifts the whole frame.
+                 * display.h contract point 4: the main loop does the handoff.
+                 */
+                if (menu_dirty)
                 {
                     menu_draw();
                     menu_dirty = 0;
                 }
+
+                try_publish_frame();
 
                 break;
             }

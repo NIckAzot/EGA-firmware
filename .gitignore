@@ -63,13 +63,11 @@ tools/ega_tool.log
 tools/error_log.txt
 tools/*.bak
 tools/*.png
-tools/ab_runs/
-tools/ab_reports/
-tools/build_verbose.txt
 
-# measurement artifacts: raw traces and ELF images never go to git
+# measurement artifacts: raw traces and ELF images never go to git.
+# Text reports under ab_reports ARE tracked: they are the evidence base
+# for the alignment pair rule.
 tools/ab_runs/
-tools/ab_reports/
 tools/build_verbose.txt
 **/*.npz
 **/*.bak

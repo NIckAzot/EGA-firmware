@@ -1,0 +1,10 @@
+variant      : P4
+spacer       : False
+when         : 2026-12-21 19:50:52
+sha256       : 775556e9e06100476625dc1f564c058934b86ca3dec100eb99e11f191b354516
+bytes        : 162364
+text/data/bss: 105468 / 56888 / 124024
+verified     : True
+sym SD_Init                      08005e14
+sym TIM4_IRQHandler              08006ce0
+sym sdio_wait_cmd.constprop.1    08005b5c

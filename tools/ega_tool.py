@@ -39,7 +39,7 @@ from ega_flash import (EgaFlash, EgaFlashError, MAGIC_BAUD,
 import ega_convert
 import ega_analyze
 
-TOOL_VERSION = "4.0.0"
+TOOL_VERSION = "4.0.1"
 
 KIB = 1024
 MIB = 1024 * 1024
@@ -125,6 +125,22 @@ def find_bundled_firmware():
             if d in seen or not os.path.isdir(d):
                 continue
             seen.add(d)
+            # The manifest names the image explicitly. Name sorting would
+            # pick v4.0.9 over v4.0.10, so prefer the manifest when present.
+            mf = os.path.join(d, "manifest.txt")
+            if os.path.isfile(mf):
+                try:
+                    with open(mf, "r", encoding="utf-8-sig") as f:
+                        for line in f:
+                            k, _, v = line.partition(":")
+                            if k.strip() == "file":
+                                cand = os.path.join(d, v.strip())
+                                if os.path.isfile(cand):
+                                    return cand
+                                break
+                except OSError:
+                    pass
+
             c = sorted(glob.glob(os.path.join(d, "unified_ega_*.bin")))
             if c:
                 return c[-1]
@@ -1066,16 +1082,18 @@ class App:
                     self.q.put(("lamp", (lamp, "err", str(e)[:70]), None))
                 # Operational errors are expected outcomes: a verify mismatch,
                 # a missing file, a chip that did not answer. The message is the
-                # whole story there, a traceback is just noise. Keep the full
-                # traceback for genuine faults.
-                expected = (ega_flash.EgaFlashError, ega_convert.ConvertError)
-                an = getattr(ega_analyze, "AnalyzeError", None)
-                if an is not None:
-                    expected = expected + (an,)
-                if isinstance(e, expected):
-                    self.q.put(("log", str(e), "error"))
-                else:
-                    self.q.put(("log", traceback.format_exc(), "error"))
+                # whole story there, a traceback is just noise.
+                # The classification itself is guarded: this handler must always
+                # reach the "done" message, or the UI stays busy forever.
+                try:
+                    expected = (EgaFlashError, ega_convert.ConvertError)
+                    an = getattr(ega_analyze, "AnalyzeError", None)
+                    if an is not None:
+                        expected = expected + (an,)
+                    detail = str(e) if isinstance(e, expected) else traceback.format_exc()
+                except Exception:
+                    detail = traceback.format_exc()
+                self.q.put(("log", detail, "error"))
                 self.q.put(("done", False, "%s: %s" % (label, e)))
             finally:
                 self._running = False

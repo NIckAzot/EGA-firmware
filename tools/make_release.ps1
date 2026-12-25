@@ -56,6 +56,11 @@ python "$repo\tools\check_isr_align.py"
 if ($LASTEXITCODE -ne 0) { throw "ISR alignment check failed, refusing to package" }
 
 $fwOut = "$Dest\prebuilt_bin\unified_ega_$tag.bin"
+# Ship only the current image. The spec bundles prebuilt_bin wholesale, so
+# stale ones would ride along inside the exe, and the tool picks by name sort.
+Get-ChildItem "$Dest\prebuilt_bin\unified_ega_*.bin" -ErrorAction SilentlyContinue |
+    Remove-Item -Force
+
 & $objcopy -O binary $elf $fwOut
 if ($LASTEXITCODE -ne 0) { throw "objcopy failed" }
 
@@ -246,8 +251,8 @@ Layout
 
 FFmpeg is NOT included
 ----------------------
-  Download it yourself, see docs/FFMPEG_SETUP.md. A build with libx264 is
-  required. Put ffmpeg.exe next to the tool, in PATH, or point at it with
+  Download it yourself, see docs/FFMPEG_SETUP.md. Any build works, including
+  LGPL ones. Put ffmpeg.exe next to the tool, in PATH, or point at it with
   the Browse button. The chosen path is remembered in ega_tool.json.
 
 Path rules inside the exe

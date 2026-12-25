@@ -1,0 +1,10 @@
+variant      : PF
+spacer       : False
+when         : 2026-12-21 22:41:11
+sha256       : aefe1047e9de3a41f1d386ab41878551c18d7956a9d1aefce63ef0d9343e07ae
+bytes        : 162420
+text/data/bss: 105524 / 56888 / 124024
+verified     : True
+sym SD_Init                      08005e4c
+sym sdio_wait_cmd.constprop.1    08005b8c
+sym TIM4_IRQHandler              08006d18
